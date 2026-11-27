@@ -22,7 +22,7 @@ cd notebooks
 jupyter nbconvert --to notebook --execute --inplace 01_toy_example.ipynb
 jupyter nbconvert --to notebook --execute --inplace 02_ml1m_experiment.ipynb
 ```
-Bagian Item-Based di notebook 02 butuh ±35 menit. Set `RUN_ITEM_BASED = False` kalau hanya butuh User-Based.
+Bagian Item-Based di notebook 02 butuh ±25 menit (run terakhir 24.6 menit). Set `RUN_ITEM_BASED = False` kalau hanya butuh User-Based.
 
 ## Kesesuaian dengan paper
 | Komponen | Paper | Di sini |

@@ -97,6 +97,16 @@ Setelah itu dibuat grafik **metrik vs N**. Titik ketika grafik **naik paling taj
 - Cenderung bias ke item populer, karena item populer punya banyak co-occurrence.
 - Matriks similarity berukuran item × item, jadi boros memori untuk katalog besar.
 
+**Rumus singkat EASE^R (pembanding):**
+
+```
+P = (XᵀX + λI)⁻¹
+B = I − P · diag(1 / diag(P))     → B_ij = −P_ij / P_jj, diagonal B = 0
+skor(u, ·) = riwayat_u · B
+```
+
+Artinya: EASE^R mencari bobot item-ke-item B yang paling baik "menebak ulang" X dari X sendiri (regresi linear), dengan syarat item tidak boleh menebak dirinya sendiri (diagonal 0). λ adalah regularisasi: makin besar, bobot makin kecil dan model makin hati-hati. Hasil tuning di ML-1M: λ = 200. Cara memberi skor sama seperti ItemKNN (riwayat × matriks item-item), bedanya matriksnya B, bukan similarity cosine.
+
 ### 2.3 Dataset: MovieLens-1M
 
 **Alasan:**
@@ -305,7 +315,7 @@ Notebook 01 adalah **versi mini** dari semua langkah di atas: 6 user × 6 film. 
 | **1. Input**              | 22 interaksi (user, film A–F, waktu)                                                                                                       | §4 cara membaca data, matriks X | Sec 4.1.1         |
 | **2. Preprocessing**      | GT = 28.9 → U5, U6 jadi user test; ground truth U5 = C, U6 = D                                                                             | §4 split global timepoint       | Sec 4.1.2         |
 | **3. ItemKNN**            | co-occurrence G = XᵀX → cosine similarity, mis. sim(A,B) = 4/(√4·√5) = 0.894                                                           | §2 kenapa ItemKNN               | Sec 4.1.4         |
-| **4. Output rekomendasi** | U5 [A,B,D] → skor C = 1.685, F = 1.078, E = 0.724 → rekomendasi **[C, F]** ✅                                                       | output yang diminta tugas        | –                |
+| **4. Output rekomendasi** | U5 [A,B,D] → skor C = 1.685, F = 1.078, E = 0.724 → rekomendasi **[C, F]** ✅; U6 [A,F,B] → skor D = 1.502, C = 1.352, E = 0.816 → rekomendasi **[D, C]** ✅ | output yang diminta tugas        | –                |
 | **5. User-Based**         | riwayat dipotong N = 1, 2, 3; film di riwayat **lengkap** dibuang dari kandidat → HR@2 = 0.5 → 1 → 1, NDCG@2 = 0.315 → 0.815 → 1 | §1 eksperimen User-Based        | Sec 3.2           |
 | **6. Deteksi threshold**  | slope window [1,2] = 0.5 (tercuram), window [2,3] = 0.185 → **threshold = 2**                                                        | §1 sliding window               | Sec 4.2           |
 | **7. Item-Based**         | interaksi item B dibatasi N = 1, 2, 3 + latih ulang → HR\*@2 = 0 → 0.333 → 1, NDCG\*@2 = 0 → 0.333 → 0.877                             | §1 eksperimen Item-Based        | Sec 3.1, Eq. 1–2 |
@@ -317,7 +327,25 @@ Notebook 01 adalah **versi mini** dari semua langkah di atas: 6 user × 6 film. 
 - `G[A][B] = 4` artinya ada 4 user yang menonton A **dan** B (U1, U2, U5, U6).
 - Angka itu dibagi dengan popularitas masing-masing film (cosine), supaya film yang sangat populer tidak otomatis "mirip dengan semua film".
 
+Di ML-1M (notebook 02) ada dua hyperparameter tambahan yang tidak dipakai di notebook 01:
+
+- **shrink (shrinkage).** Rumus lengkapnya `sim(a,b) = G_ab / (√G_aa · √G_bb + shrink)`. Angka shrink ditambahkan ke penyebut supaya kemiripan yang hanya didukung sedikit penonton dikecilkan. Contoh dengan shrink = 50:
+  - dua film masing-masing 10 penonton, 5 penonton yang sama: cosine biasa = 5/10 = 0.5, dengan shrink = 5/(10 + 50) = **0.083**
+  - dua film masing-masing 1000 penonton, 500 penonton yang sama: cosine biasa = 0.5, dengan shrink = 500/(1000 + 50) = **0.476**
+
+  Tanpa shrink keduanya sama-sama 0.5, tapi kemiripan yang didukung banyak data lebih dipercaya.
+- **k (jumlah tetangga).** Untuk setiap film hanya disimpan k film paling mirip; similarity sisanya dijadikan 0 (pruning). Hasil tuning: `k = 400, shrink = 50`. Di Item-Based dipakai tanpa pruning (k = semua), supaya trik "hitung ulang satu kolom" (§7) tetap eksak.
+
 **Langkah 4: Rekomendasi.** Skor setiap film = jumlah kemiripannya dengan semua film di riwayat user. Film yang sudah ditonton dibuang, lalu ambil K film dengan skor tertinggi.
+
+Contoh hitung (angka similarity dari tabel S di notebook):
+
+| User | Riwayat | Skor kandidat = sim(·, riwayat₁) + sim(·, riwayat₂) + sim(·, riwayat₃) | Top-2 | Ground truth |
+| ---- | --------- | -------------------------------------------------------------------------------------------------------------------- | ---------- | ------------ |
+| U5   | [A, B, D] | C = 0.577 + 0.775 + 0.333 = **1.685**; F = 0.354 + 0.316 + 0.408 = **1.078**; E = 0 + 0.316 + 0.408 = 0.724 | **[C, F]** | C (peringkat 1) |
+| U6   | [A, F, B] | D = 0.577 + 0.408 + 0.516 = **1.502**; C = 0.577 + 0 + 0.775 = **1.352**; E = 0 + 0.500 + 0.316 = 0.816 | **[D, C]** | D (peringkat 1) |
+
+(Penjumlahan D untuk U6 dengan angka 3 desimal memberi 1.501; 1.502 berasal dari angka yang tidak dibulatkan.)
 
 Di langkah 5 (User-Based), yang dibuang adalah film di riwayat **lengkap** user, bukan hanya N film yang diberikan ke model. Alasannya: user memang sudah menonton film itu, jadi menebaknya tidak berguna. Ini sama dengan notebook 02 dan merupakan **asumsi** kita (lihat §7).
 
@@ -344,7 +372,40 @@ Rata-ratanya NDCG@2 = 0.315 → 0.815 → 1.0. Lonjakan terbesar terjadi dari N 
 3. Lihat kemiringannya (slope).
 4. Window dengan slope **paling curam** menandai lonjakan performa, dan **N terakhir di window itu** adalah threshold.
 
+Rumus slope regresi linear (least squares) untuk titik-titik (N_k, y_k) di satu window:
+
+```
+a = Σ (N_k − N̄)(y_k − ȳ) / Σ (N_k − N̄)²
+```
+
+Contoh hitung di notebook 01 (NDCG@2 = 0.315, 0.815, 1.0 untuk N = 1, 2, 3; window 2 titik):
+
+- Window [1, 2]: N̄ = 1.5, ȳ = 0.565 → a = [(−0.5)(−0.25) + (0.5)(0.25)] / [0.25 + 0.25] = 0.25 / 0.5 = **0.5**
+- Window [2, 3]: N̄ = 2.5, ȳ = 0.9075 → a = [(−0.5)(−0.0925) + (0.5)(0.0925)] / 0.5 = 0.0925 / 0.5 = **0.185**
+- Slope tercuram = 0.5 di window [1, 2] → threshold = N terakhir = **2**.
+
+Untuk 2 titik, rumus ini sama saja dengan selisih y dibagi selisih N, misalnya (0.815 − 0.315) / (2 − 1) = 0.5. Di notebook 02 window-nya 3 titik, jadi rumus lengkap di atas yang dipakai.
+
 **Langkah 7: Item-Based.** Fokusnya pada satu film (B). Film B "disembunyikan" sebagian dari data latih: hanya 1, lalu 2, lalu 3 penonton yang tersisa. Setiap kali, model dilatih ulang. Lalu dicek seberapa sering B muncul di rekomendasi user test. Karena itu metriknya diberi tanda \*: yang diukur adalah "apakah **item B** muncul", bukan "apakah jawaban benar muncul".
+
+Rumus untuk satu item *i* (Eq. 1–2), dihitung atas semua titik evaluasi U:
+
+```
+HR*@K(i)   = (1/|U|) · Σ_u 1[i ∈ top-K_u]
+NDCG*@K(i) = (1/|U|) · Σ_u 1[i ∈ top-K_u] / log₂(rank_u(i) + 1)
+```
+
+Contoh N = 3 di notebook 01 (3 titik evaluasi): B masuk top-2 di ketiga titik → HR\*@2 = 3/3 = 1. NDCG\*@2 = 0.877 berarti rata-rata posisinya tidak selalu peringkat 1: dua titik di peringkat 1 (nilai 1) dan satu di peringkat 2 (nilai 0.631), jadi (1 + 1 + 0.631)/3 = 0.877.
+
+Di data asli (Eq. 3–4), nilai per item dirata-rata atas item sampel yang punya **≥ N interaksi** di train:
+
+```
+S_N = { i ∈ S : |M(i)| ≥ N }
+HR*@K(N)   = (1/|S_N|) · Σ_{i ∈ S_N} HR*@K(i)
+NDCG*@K(N) = (1/|S_N|) · Σ_{i ∈ S_N} NDCG*@K(i)
+```
+
+Akibatnya, makin besar N, makin sedikit item yang ikut dirata-rata (di ML-1M: 1000 item di N = 1, tinggal 64 di N = 512).
 
 Satu istilah lagi, **successive evaluation**: holdout user ditambahkan ke riwayat satu per satu. Satu user bisa memberi beberapa titik evaluasi. Contohnya U5 dievaluasi saat riwayatnya [A, D] **dan** [A, D, C].
 
@@ -379,6 +440,12 @@ Notebook 02 menjalankan **langkah yang persis sama** dengan fungsi yang sama dar
 | Sliding window regression | mencari bagian grafik yang naik paling curam                          |
 | Data leakage              | model tanpa sengaja melihat data "masa depan"                         |
 | Sparse matrix             | matriks yang kebanyakan isinya 0, hanya nilai non-0 yang disimpan     |
+| Shrinkage (shrink)        | angka yang ditambahkan ke penyebut cosine, supaya kemiripan yang didukung sedikit penonton dikecilkan |
+| k tetangga (pruning)      | hanya k item paling mirip yang disimpan per item, sisanya dianggap 0  |
+| EASE^R                    | model linear item-ke-item dengan rumus tertutup (invers matriks), λ = regularisasi |
+| Slope                     | kemiringan garis regresi; makin besar, makin tajam kenaikan metrik    |
+| Confidence interval 95%   | rentang ± di sekitar rata-rata; kalau rentang dua titik tumpang tindih, bedanya belum tentu nyata |
+| Hyperparameter / tuning   | pengaturan model (k, shrink, λ) yang dipilih dengan mencoba beberapa nilai di set validasi |
 
 ---
 
@@ -404,7 +471,7 @@ Paper menjelaskan **kerangka metodenya** dengan jelas, jadi metode bisa kita jal
 | **Varian ItemKNN**: rumus similarity, jumlah tetangga, pembobotan                                                             | **Paling besar.** ItemKNN kita (cosine, skor = jumlah similarity) sangat bias ke film populer, sehingga film dengan sedikit interaksi hampir tidak pernah direkomendasikan. ItemKNN di paper jelas berperilaku lain. | Cosine + shrinkage, jumlah tetangga dipilih lewat validasi. Untuk Item-Based dipakai tanpa pruning.                           |
 | **Filter seen**: film yang sudah ditonton dibuang berdasarkan riwayat yang **dipotong** atau riwayat **lengkap**? | Besar. Di ML-1M, HR@10 ItemKNN kita ±0.025 kalau hanya membuang riwayat terpotong, dan ±0.055 kalau membuang riwayat lengkap. Nilai paper ±0.05–0.06.                                                                  | Riwayat **lengkap**, karena hasilnya mendekati paper dan sistem nyata memang tahu apa yang sudah ditonton user.         |
 | **Lebar sliding window** dan titik mana di window yang dijadikan threshold                                                    | Threshold bisa bergeser beberapa angka.                                                                                                                                                                                    | 3 titik (2 di notebook 01), threshold = N terakhir di window.                                                                 |
-| Grid hyperparameter, nilai N persisnya, cara menangani skor seri                                                                    | Kecil.                                                                                                                                                                                                                     | Grid kecil penuh. N = 1, 2, …, 8, 10, 12, 16, 20, 24, 32, 48, 64 (mengikuti sumbu grafik paper). Skor seri dihitung pesimis. |
+| Grid hyperparameter, nilai N persisnya, cara menangani skor seri                                                                    | Kecil.                                                                                                                                                                                                                     | Grid kecil penuh. N = 1, 2, …, 8, 10, 12, 16, 20, 24, 32, 48, 64 (mengikuti sumbu grafik paper); untuk Item-Based ditambah 96, 128, 192, 256, 384, 512 (lihat §8.2). Skor seri dihitung pesimis. |
 
 ### Artinya untuk proyek kita
 
@@ -463,7 +530,7 @@ Nilai HR@10 ItemKNN untuk beberapa N (rata-rata 5× sampling, ± = 95% CI):
 
 ### 8.2 Item-Based: threshold tidak ditemukan ❌
 
-- Skalanya sama dengan paper: **1000 item**, **95.812 titik evaluasi** (successive), selesai dalam 25 menit.
+- Skalanya sama dengan paper: **1000 item**, **95.812 titik evaluasi** (successive), selesai dalam 24.6 menit (termasuk N 96–512).
 - Hasilnya, HR\*@K dan NDCG\*@K = **0 untuk semua N ≤ 64 dan semua K (1–100)**. Di N = 64, **0 dari 509 item** pernah masuk top-100 satu kali pun.
 - Akibatnya kurvanya datar di 0 dan sliding window tidak menemukan threshold. Paper mendapat **9 ± 1.8**.
 
@@ -512,4 +579,4 @@ Cara membaca:
 | User-Based ItemKNN & EASE^R                                                           | ✅ selesai, cocok dengan paper                                                                                                                                                                           |
 | Item-Based ItemKNN, N ≤ 64                                                           | ✅ selesai, threshold tidak ditemukan (penjelasan di atas)                                                                                                                                               |
 | Item-Based dengan N diperluas (96–512) untuk mencari di mana ItemKNN kita mulai warm | ✅ selesai. Item mulai muncul di N ≈ 100–200; kurva belum datar di N = 512, jadi threshold > ±400 (tabel di atas)                                                                                     |
-| Menyamakan filter seen di notebook 01 dengan notebook 02 (riwayat lengkap)            | ✅ selesai. Riwayat U6 diganti jadi [A, F, B] → ground truth D supaya kurva toy tetap naik (NDCG@2 0.315 → 0.815 → 1). Angka di §5 sudah diperbarui; **slide contoh hitung perlu disesuaikan** |
+| Menyamakan filter seen di notebook 01 dengan notebook 02 (riwayat lengkap)            | ✅ selesai. Riwayat U6 diganti jadi [A, F, B] → ground truth D supaya kurva toy tetap naik (NDCG@2 0.315 → 0.815 → 1). Angka di §5 dan `SCRIPT_PRESENTASI.md` sudah diperbarui; **file slide (PDF/PPT) perlu dicek** apakah sudah memakai angka baru |
