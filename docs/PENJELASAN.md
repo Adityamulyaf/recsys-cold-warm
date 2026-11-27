@@ -533,7 +533,7 @@ Nilai HR@10 ItemKNN untuk beberapa N (rata-rata 5× sampling, ± = 95% CI):
 - Skor sebuah film = **jumlah** similarity-nya dengan ±150–200 film di riwayat user.
 - Film dengan sedikit penonton hanya mirip dengan sedikit film, jadi jumlah skornya selalu kalah dari film populer yang mirip dengan hampir semua film.
 - Uji tambahan: film dengan 177 interaksi penuh pun tidak pernah masuk top-100. Film ke-300 terpopuler baru mulai muncul (HR\*@100 = 0.001) setelah punya **256** interaksi.
-- Artinya, bagi ItemKNN kita, transisi cold → warm untuk item berada di **ratusan** interaksi, bukan sekitar 9.
+- Artinya, bagi ItemKNN kita, transisi cold ke warm untuk item berada di **ratusan** interaksi, bukan sekitar 9.
 - EASE^R yang diuji sekilas berperilaku sama: 0 untuk N ≤ 32.
 
 **Lanjutan: grid N diperluas sampai 512.** Untuk melihat di mana item mulai warm, ditambahkan N = 96, 128, 192, 256, 384, 512 (run yang sama, 1000 item, 24.6 menit):
@@ -557,7 +557,7 @@ Cara membaca:
 - Hati-hati membaca N besar: Eq. 3–4 hanya merata-rata item yang punya ≥ N interaksi. Di N = 512 tinggal 64 item, semuanya film populer. Sebagian kenaikan kurva berasal dari perubahan kelompok item ini, bukan hanya dari bertambahnya N.
 - Grafik: `results/item_based_ml1m.png` (sumbu N skala log2, garis abu-abu = batas grid paper di N = 64).
 
-**Kenapa berbeda dengan paper?** Kemungkinan besar varian ItemKNN di paper berbeda, misalnya ada normalisasi atau pembobotan yang mengurangi dominasi item populer. Detail ini tidak tertulis dan kodenya tidak bisa diakses (§7).
+**Kenapa berbeda dengan paper?** Kemungkinan besar varian ItemKNN di paper berbeda, misalnya ada normalisasi atau pembobotan yang mengurangi dominasi item populer. Detail ini tidak tertulis dan kodenya tidak bisa diakses (§7)
 
 ### 8.3 Status & rencana lanjutan
 

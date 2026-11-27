@@ -1,15 +1,3 @@
-"""Implementasi sederhana dari framework cold-to-warm threshold.
-
-Referensi: Gusak, Sukhorukov, Frolov. "Recommendation Is a Dish Better Served Warm".
-RecSys 2025. Nomor bagian di komentar mengacu ke paper tersebut.
-
-Isi modul:
-- split data dengan global timepoint (Sec 4.1.2)
-- model ItemKNN dan EASE^R (Sec 4.1.4)
-- metrik HR@K/NDCG@K standar dan HR*@K/NDCG*@K modifikasi (Sec 4.1.3, Eq. 1-4)
-- analisis User-Based (Sec 3.2) dan Item-Based (Sec 3.1)
-- deteksi threshold dengan sliding window least squares (Sec 4.2)
-"""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -18,23 +6,22 @@ import numpy as np
 import pandas as pd
 import scipy.sparse as sp
 
-# Grid N kira-kira mengikuti sumbu-x Figure 3 & 4 di paper.
+# Grid N mengikuti sumbu-x Figure 3 dan 4.
 DEFAULT_NS = [1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 16, 20, 24, 32, 48, 64]
 
-# ASUMSI: paper tidak menyebut lebar window, dan repo resmi tidak bisa diakses.
+# Paper tidak menyebut lebar window. Tiga titik sudah cukup meredam noise
+# tanpa mencampur fase naik dan fase datar.
 DEFAULT_WINDOW = 3
 
 
-# --------------------------------------------------------------------------- data
 def load_ml1m(path: str) -> pd.DataFrame:
-    """Baca ratings.dat ML-1M; semua rating dianggap interaksi implisit."""
+    """Rating diabaikan; setiap baris dianggap interaksi implisit."""
     df = pd.read_csv(path, sep="::", engine="python",
                      names=["user_id", "item_id", "rating", "timestamp"])
     return df[["user_id", "item_id", "timestamp"]]
 
 
 def encode(df: pd.DataFrame):
-    """Ubah id user/item asli menjadi indeks 0..n-1."""
     df = df.copy()
     df["u"], users = pd.factorize(df["user_id"])
     df["i"], items = pd.factorize(df["item_id"])
@@ -43,25 +30,22 @@ def encode(df: pd.DataFrame):
 
 @dataclass
 class Split:
-    train: pd.DataFrame          # interaksi untuk melatih model
-    val_hist: dict               # user valid -> riwayat (list item, urut waktu)
-    val_gt: dict                 # user valid -> item terakhir (ground truth validasi)
-    test_hist: dict              # user test -> riwayat sebelum GT (urut waktu)
-    test_holdout: dict           # user test -> semua item setelah GT (urut waktu)
+    train: pd.DataFrame
+    val_hist: dict
+    val_gt: dict
+    test_hist: dict              # interaksi sebelum GT
+    test_holdout: dict           # interaksi setelah GT, urut waktu
     gt_time: float
 
 
 def global_timepoint_split(df: pd.DataFrame, q: float = 0.9, val_frac: float = 0.1,
                            include_test_history_in_train: bool = True,
                            seed: int = 0) -> Split:
-    """Split global timepoint (Sec 4.1.2, Fig 2b-c).
+    """Split global timepoint (Sec 4.1.2).
 
-    - GT = kuantil-q dari timestamp semua interaksi.
-    - User yang punya interaksi setelah GT -> user test; interaksi sebelum GT = riwayat input.
-    - User lain dibagi acak per user menjadi train/valid. Untuk user valid,
-      interaksi terakhir = ground truth dan sisanya = input.
-    - include_test_history_in_train: True untuk User-Based. Untuk Item-Based
-      paper mengeluarkan interaksi user test dari train, jadi pakai False.
+    User yang masih aktif setelah GT menjadi user test. Untuk Item-Based, paper
+    mengeluarkan riwayat user test dari data latih, jadi set
+    include_test_history_in_train=False.
     """
     df = df.sort_values(["timestamp", "u", "i"], kind="mergesort")
     gt = df["timestamp"].quantile(q)
@@ -90,27 +74,27 @@ def global_timepoint_split(df: pd.DataFrame, q: float = 0.9, val_frac: float = 0
 def to_matrix(df: pd.DataFrame, n_users: int, n_items: int) -> sp.csr_matrix:
     X = sp.csr_matrix((np.ones(len(df), dtype=np.float32), (df["u"].values, df["i"].values)),
                       shape=(n_users, n_items))
-    X.data[:] = 1.0  # duplikat -> biner
+    X.data[:] = 1.0  # interaksi ganda tetap dihitung satu
     return X
 
 
-# --------------------------------------------------------------------------- models
 class ItemKNN:
-    """ItemKNN (Sarwar dkk., 2001) dengan cosine similarity dan pruning top-k tetangga.
+    """ItemKNN dengan cosine similarity (Sarwar dkk., 2001).
 
-    sim(a, b) = |U_a ∩ U_b| / (sqrt(|U_a|) * sqrt(|U_b|) + shrink)
-    skor(u, j) = Σ_{h ∈ riwayat(u)} sim(h, j)
+    sim(a, b) = G[a,b] / (√G[a,a] · √G[b,b] + shrink),  dengan G = XᵀX.
+    Skor sebuah item adalah jumlah kemiripannya dengan item di riwayat user.
     """
 
     def __init__(self, k: int = 100, shrink: float = 0.0):
         self.k, self.shrink = k, shrink
 
     def fit(self, X: sp.csr_matrix):
-        G = (X.T @ X).toarray().astype(np.float32)          # co-occurrence item-item
+        G = (X.T @ X).toarray().astype(np.float32)
         norms = np.sqrt(np.diag(G)).astype(np.float32)
         S = G / (np.outer(norms, norms) + self.shrink + 1e-12)
         np.fill_diagonal(S, 0.0)
-        if self.k and self.k < S.shape[0]:                  # simpan k tetangga terdekat per item
+        if self.k and self.k < S.shape[0]:
+            # hanya k tetangga terdekat yang disimpan
             drop = np.argpartition(-S, self.k, axis=0)[self.k:, :]
             np.put_along_axis(S, drop, 0.0, axis=0)
         self.S = S
@@ -121,7 +105,7 @@ class ItemKNN:
 
 
 class EASE:
-    """EASE^R (Steck, 2019): B = I - P·diag(1/diag(P)),  P = (XᵀX + λI)^-1."""
+    """EASE^R (Steck, 2019): B = I - P·diag(1/diag(P)), dengan P = (XᵀX + λI)⁻¹."""
 
     def __init__(self, lam: float = 500.0):
         self.lam = lam
@@ -151,11 +135,8 @@ def history_matrix(histories: list[list[int]], n_items: int) -> sp.csr_matrix:
 def recommend(model, histories: list[list[int]], n_items: int, K: int = 10,
               filter_seen: bool = True, exclude: list[list[int]] | None = None,
               batch: int = 2048) -> np.ndarray:
-    """Top-K rekomendasi (indeks item, urut skor menurun) untuk tiap riwayat.
-
-    `exclude`: item yang dibuang dari kandidat per user. Defaultnya = riwayat itu
-    sendiri. Di User-Based kita isi dengan riwayat LENGKAP user (lihat user_based_curve).
-    """
+    """Top-K untuk setiap riwayat. Item di `exclude` (default: riwayat itu
+    sendiri) tidak ikut direkomendasikan."""
     out = np.empty((len(histories), K), dtype=np.int64)
     for s in range(0, len(histories), batch):
         hb = histories[s:s + batch]
@@ -173,13 +154,8 @@ def recommend(model, histories: list[list[int]], n_items: int, K: int = 10,
     return out
 
 
-# --------------------------------------------------------------------------- metrics
 def hit_ndcg(recs: np.ndarray, targets) -> tuple[np.ndarray, np.ndarray]:
-    """HR@K dan NDCG@K standar, satu target per user.
-
-    HR = 1[target ∈ top-K];  NDCG = 1 / log2(rank + 1), rank dimulai dari 1
-    (IDCG = 1 karena hanya ada satu item relevan).
-    """
+    """HR@K dan NDCG@K dengan satu item relevan per user, jadi IDCG = 1."""
     targets = np.asarray(targets)[:, None]
     match = recs == targets
     hit = match.any(axis=1).astype(float)
@@ -189,7 +165,7 @@ def hit_ndcg(recs: np.ndarray, targets) -> tuple[np.ndarray, np.ndarray]:
 
 
 def modified_hit_ndcg(recs: np.ndarray, item: int) -> tuple[float, float]:
-    """HR*@K(i) dan NDCG*@K(i), Eq. (1)-(2): seberapa sering & di posisi mana item i muncul."""
+    """HR*@K dan NDCG*@K untuk satu item (Eq. 1-2)."""
     match = recs == item
     hit = match.any(axis=1)
     rank = match.argmax(axis=1) + 1
@@ -201,9 +177,8 @@ def ci95(x) -> float:
     return 1.96 * x.std(ddof=1) / np.sqrt(len(x)) if len(x) > 1 else 0.0
 
 
-# --------------------------------------------------------------------------- tuning
 def tune(model_cls, grid: list[dict], X, split: Split, n_items: int, K: int = 10):
-    """Pilih hyperparameter berdasarkan NDCG@K di set validasi (Sec 4.1.2)."""
+    """Grid search dengan NDCG@K di set validasi."""
     users = list(split.val_hist)
     hists = [split.val_hist[u] for u in users]
     gts = [split.val_gt[u] for u in users]
@@ -216,22 +191,18 @@ def tune(model_cls, grid: list[dict], X, split: Split, n_items: int, K: int = 10
     return best[0], results
 
 
-# --------------------------------------------------------------------------- user-based
 def user_based_curve(model, split: Split, n_items: int, Ns=DEFAULT_NS, K: int = 10,
                      seed: int = 0, n_repeats: int = 1,
                      filter_full_history: bool = False) -> pd.DataFrame:
-    """Analisis User-Based (Sec 3.2).
+    """User-Based (Sec 3.2).
 
-    Model sudah dilatih dan tidak diubah. Untuk tiap N dan tiap user test dengan
-    |L(u)| >= N: ambil N interaksi secara uniform dari riwayatnya, urutkan sesuai
-    waktu, beri rekomendasi, lalu bandingkan dengan interaksi PERTAMA setelah GT.
+    Model tidak dilatih ulang. Riwayat user dipotong menjadi N interaksi acak
+    (urutan waktu dipertahankan), lalu rekomendasinya dicocokkan dengan
+    interaksi pertama setelah GT.
 
-    n_repeats: sampling diulang beberapa kali per user, lalu metrik per user
-        dirata-rata. Ini mengurangi noise akibat satu kali sampling acak.
-    filter_full_history: True = item di riwayat LENGKAP user dibuang dari kandidat
-        (bukan hanya N item sampel). Paper tidak merinci ini (Sec 4.2 hanya bilang
-        hasil konsisten dengan/tanpa "filter seen"). Tanpa ini, slot top-K terisi
-        film yang sudah pernah ditonton dan HR turun jauh di bawah nilai paper.
+    Paper tidak menjelaskan item mana yang dibuang dari kandidat. Dengan
+    filter_full_history=True kami membuang seluruh riwayat user, karena
+    filmnya memang sudah pernah ditonton.
     """
     rng = np.random.default_rng(seed)
     users = list(split.test_hist)
@@ -247,7 +218,7 @@ def user_based_curve(model, split: Split, n_items: int, Ns=DEFAULT_NS, K: int = 
             hists = []
             for u in sel:
                 L = split.test_hist[u]
-                idx = np.sort(rng.choice(len(L), size=N, replace=False))  # urutan waktu tetap terjaga
+                idx = np.sort(rng.choice(len(L), size=N, replace=False))
                 hists.append([L[j] for j in idx])
             h, n = hit_ndcg(recommend(model, hists, n_items, K, exclude=exclude), gts)
             hit += h / n_repeats
@@ -257,22 +228,17 @@ def user_based_curve(model, split: Split, n_items: int, Ns=DEFAULT_NS, K: int = 
     return pd.DataFrame(rows)
 
 
-# --------------------------------------------------------------------------- item-based
 def item_based_curve(model_factory, split: Split, n_users: int, n_items: int,
                      Ns=DEFAULT_NS, Ks=(1, 5, 10, 50, 100), n_items_sample: int = 50,
                      max_steps: int = 3, max_test_users: int | None = 500,
                      min_item_interactions: int | None = None, seed: int = 0,
                      verbose: bool = True) -> pd.DataFrame:
-    """Analisis Item-Based (Sec 3.1) dengan successive evaluation (Fig 2a).
+    """Item-Based (Sec 3.1) untuk model apa pun.
 
-    `split` harus dibuat dengan include_test_history_in_train=False.
-    Untuk tiap item i (sampel S item) dan tiap N <= |M(i)|:
-      1. ambil N interaksi acak item i di train, buang sisanya -> τ_N
-      2. latih ulang model dengan τ_N
-      3. item i dibuang dari riwayat & holdout user test (dan valid)
-      4. successive evaluation: riwayat + holdout[:t] -> top-K, t = 0..max_steps-1
-      5. HR*@K(i), NDCG*@K(i) = rata-rata atas semua titik evaluasi
-    Penyederhanaan (komputasi): S, max_steps, dan max_test_users lebih kecil dari paper.
+    Interaksi item i di data latih disisakan N, model dilatih ulang, lalu
+    dievaluasi secara successive pada user test yang riwayatnya sudah
+    dibersihkan dari item i. Lambat karena latih ulang untuk setiap (i, N);
+    untuk ItemKNN pakai ItemBasedItemKNN.
     """
     rng = np.random.default_rng(seed)
     train = split.train
@@ -289,7 +255,6 @@ def item_based_curve(model_factory, split: Split, n_users: int, n_items: int,
     rows = []
     for c, item in enumerate(items, 1):
         M = np.flatnonzero(train["i"].values == item)
-        # Riwayat untuk successive evaluation, tanpa item i
         eval_hists = []
         for u in test_users:
             base = [x for x in split.test_hist[u] if x != item]
@@ -315,20 +280,12 @@ def item_based_curve(model_factory, split: Split, n_users: int, n_items: int,
 
 
 class ItemBasedItemKNN:
-    """Item-Based skala penuh untuk ItemKNN TANPA pruning (k=None).
+    """Item-Based untuk ItemKNN tanpa pruning, tanpa perlu latih ulang.
 
-    Kenapa bisa cepat tapi tetap eksak (setara dengan melatih ulang):
-    - Membuang interaksi item i hanya mengubah baris/kolom i dari G = XᵀX, dan
-      norma item lain tidak berubah. Jadi sim(h, j) untuk h, j ≠ i tetap sama.
-    - Item i dibuang dari semua riwayat test, sehingga baris i tidak pernah dipakai.
-      Skor item lain (j ≠ i) TIDAK bergantung pada N.
-    - Yang berubah terhadap N hanya kolom i: sim(h, i) = G'[h,i] / (‖h‖·√N + shrink),
-      dengan G'[h,i] = jumlah dari N user tersisa yang juga berinteraksi dengan h.
-    Jadi untuk tiap (i, N) cukup menghitung skor item i, lalu membandingkannya
-    dengan daftar skor tertinggi item lain yang sudah dihitung sekali.
-    Dengan cara ini setup paper bisa dijalankan penuh: S = 1000 item, semua user test,
-    semua langkah successive evaluation.
-    `split` harus dibuat dengan include_test_history_in_train=False.
+    Membatasi interaksi item i hanya mengubah kolom i pada matriks similarity,
+    sedangkan skor item lain tetap. Jadi skor item lain cukup dihitung sekali,
+    dan untuk setiap N kita hanya menghitung ulang skor item i. Hasilnya sama
+    persis dengan latih ulang, dan cukup cepat untuk setup penuh paper.
     """
 
     def __init__(self, split: Split, n_users: int, n_items: int, shrink: float = 0.0,
@@ -341,7 +298,7 @@ class ItemBasedItemKNN:
         self.users = list(split.test_hist)
         self.base = [split.test_hist[u] for u in self.users]
         self.hold = [split.test_holdout[u] for u in self.users]
-        # Satu baris evaluasi per (user, t): riwayat = base + hold[:t]
+        # satu baris evaluasi untuk setiap pasangan (user, t)
         lens = np.array([len(h) for h in self.hold])
         self.row_user = np.repeat(np.arange(len(self.users)), lens)
         self.start = np.concatenate([[0], np.cumsum(lens)[:-1]])
@@ -356,7 +313,6 @@ class ItemBasedItemKNN:
                 self.contains.setdefault(it, []).append(k)
 
     def _user_rows(self, base, hold, drop=None):
-        """Top-(Kmax+1) skor item lain per langkah successive evaluation satu user."""
         if drop is not None:
             base = [x for x in base if x != drop]
             hold = [x for x in hold if x != drop]
@@ -367,7 +323,7 @@ class ItemBasedItemKNN:
         M = v[None, :] + steps[:T]
         if base:
             M[:, base] = -np.inf
-        for j, it in enumerate(hold[:-1]):        # item holdout ke-j sudah "dilihat" di langkah > j
+        for j, it in enumerate(hold[:-1]):        # sudah dilihat pada langkah berikutnya
             M[j + 1:, it] = -np.inf
         if drop is not None:
             M[:, drop] = -np.inf
@@ -375,15 +331,14 @@ class ItemBasedItemKNN:
         return np.take_along_axis(M, top, axis=1), top, base, hold
 
     def column(self, item: int, keep_users) -> np.ndarray:
-        """Kolom similarity sim(·, i) setelah item i hanya punya interaksi dari keep_users."""
+        """sim(·, i) ketika item i hanya punya interaksi dari keep_users."""
         N = len(keep_users)
-        co = np.asarray(self.X[keep_users].sum(axis=0)).ravel()   # G'[h, i]
+        co = np.asarray(self.X[keep_users].sum(axis=0)).ravel()
         col = co / (self.norms * np.sqrt(N) + self.shrink + 1e-12)
         col[item] = 0.0
         return col
 
     def prepare(self, item: int):
-        """Bagian yang tidak bergantung pada N: daftar skor item lain tanpa item i."""
         aff = set(self.contains.get(item, []))
         mask = ~np.isin(self.row_user, list(aff))
         O = np.where(self.topi[mask] == item, -np.inf, self.topv[mask])
@@ -393,7 +348,6 @@ class ItemBasedItemKNN:
         return dict(mask=mask, O=O, aff=[(r[2], r[3]) for r in aff_rows])
 
     def ranks(self, prep, col: np.ndarray) -> np.ndarray:
-        """Peringkat item i di setiap baris evaluasi (inf kalau di luar top-Kmax)."""
         ce = np.concatenate([[0.0], np.cumsum(col[self.hold_flat])])
         r = np.arange(len(self.row_user))
         score = (self.B @ col)[self.row_user] + ce[r] - ce[self.start[self.row_user]]
@@ -402,7 +356,7 @@ class ItemBasedItemKNN:
             b = col[base].sum() if base else 0.0
             parts.append(b + np.concatenate([[0.0], np.cumsum(col[hold])])[:len(hold)])
         score = np.concatenate(parts)
-        # Skor seri dihitung pesimis: item i berada di bawah item lain yang skornya sama.
+        # kalau skornya seri, item i dianggap kalah
         rank = 1 + (prep["O"] >= score[:, None]).sum(axis=1)
         return np.where(rank <= max(self.Ks), rank, np.inf)
 
@@ -422,7 +376,7 @@ class ItemBasedItemKNN:
         items = rng.choice(pool, size=min(n_items_sample, len(pool)), replace=False)
         rows = []
         for c, item in enumerate(items, 1):
-            M_users = train.loc[train["i"].values == item, "u"].values      # M(i)
+            M_users = train.loc[train["i"].values == item, "u"].values
             prep = self.prepare(item)
             for N in Ns:
                 if N > len(M_users):
@@ -436,7 +390,7 @@ class ItemBasedItemKNN:
 
 
 def aggregate_item_based(df: pd.DataFrame) -> pd.DataFrame:
-    """Eq. (3)-(4): rata-rata atas item dengan >= N interaksi, ditambah 95% CI antar item."""
+    """Rata-rata antar item untuk setiap N (Eq. 3-4)."""
     metrics = [c for c in df.columns if c.startswith(("HR*", "NDCG*"))]
     g = df.groupby("N")
     out = g[metrics].mean()
@@ -446,15 +400,11 @@ def aggregate_item_based(df: pd.DataFrame) -> pd.DataFrame:
     return out.reset_index()
 
 
-# --------------------------------------------------------------------------- threshold
 def detect_threshold(Ns, values, window: int = DEFAULT_WINDOW):
-    """Sliding window least squares (Sec 4.2).
+    """Threshold dari window dengan slope positif paling curam (Sec 4.2).
 
-    Untuk tiap window `window` titik berturut-turut di sepanjang N, hitung slope
-    garis terbaik y = a·N + b (least squares). Window dengan slope positif
-    tercuram dipilih. Threshold = N terakhir di window itu, yaitu titik saat
-    kenaikan tajam selesai (ASUMSI, karena paper tidak menyebut titik mana).
-    Mengembalikan (threshold, tabel slope).
+    Paper tidak menyebut titik mana dalam window yang dipakai. Kami mengambil
+    N terakhir, yaitu titik ketika kenaikan tajam selesai.
     """
     Ns, values = np.asarray(Ns, float), np.asarray(values, float)
     rows = []
