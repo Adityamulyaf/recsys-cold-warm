@@ -401,8 +401,7 @@ def aggregate_item_based(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def detect_threshold(Ns, values, window: int = DEFAULT_WINDOW):
-    """Threshold dari window dengan slope positif paling curam (Sec 4.2).
-
+    """
     Paper tidak menyebut titik mana dalam window yang dipakai. Kami mengambil
     N terakhir, yaitu titik ketika kenaikan tajam selesai.
     """
