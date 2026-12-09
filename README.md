@@ -22,13 +22,13 @@ cd notebooks
 jupyter nbconvert --to notebook --execute --inplace 01_toy_example.ipynb
 jupyter nbconvert --to notebook --execute --inplace 02_ml1m_experiment.ipynb
 ```
-Bagian Item-Based di notebook 02 butuh ±25 menit (run terakhir 24.6 menit). Set `RUN_ITEM_BASED = False` kalau hanya butuh User-Based.
+Bagian Item-Based di notebook 02 butuh ±30 menit (run terakhir 29.1 menit), ditambah ±30 menit untuk sanity check dan ablasi (set `RUN_ABLATION = False` untuk melewatinya). Set `RUN_ITEM_BASED = False` kalau hanya butuh User-Based.
 
 ## Kesesuaian dengan paper
 | Komponen | Paper | Di sini |
 |---|---|---|
 | Split | Global timepoint kuantil 0.9; train/valid dibagi acak per user | sama |
-| Tuning | 20 titik acak dari grid, di set validasi | grid kecil penuh (NDCG@10 validasi) |
+| Tuning | 20 titik acak dari grid, di set validasi | 20 titik acak dari ruang Dacrema dkk. [9] (NDCG@10 validasi, 1.024 user validasi seperti [12]); ItemKNN untuk Item-Based di-tuning terpisah tanpa pruning |
 | User-Based | model tetap; riwayat di-sample N secara uniform lalu diurutkan waktu; GT = interaksi pertama setelah GT; HR@10/NDCG@10; rata-rata atas user dengan ≥ N interaksi | sama; sampling diulang 5×; film di riwayat **lengkap** dibuang dari kandidat (**asumsi**, paper tidak merinci) |
 | Item-Based | N interaksi acak item *i* + latih ulang; user test dikeluarkan dari train; item *i* dibuang dari test/valid; successive evaluation; HR\*/NDCG\* (Eq. 1–4); S = 1000 item; N sampai 64 | sama (S = 1000), ItemKNN tanpa pruning; latih ulang dihitung eksak lewat pembaruan satu kolom similarity (`ItemBasedItemKNN`); grid N **diperluas sampai 512** karena di N ≤ 64 semua metrik masih 0 |
 | Threshold | sliding window least squares, slope positif tercuram | sama; **asumsi**: lebar window 3 titik, threshold = N terakhir di window itu (paper tidak menyebutkan keduanya) |
