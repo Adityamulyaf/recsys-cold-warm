@@ -1,0 +1,6 @@
+konfigurasi,shrink,alpha,N pertama HR*@100 > 0,HR*@100 di N=64,HR*@100 di N=512,threshold NDCG*@100
+hasil tuning,427,0.5,192,0.0,0.2535504399375584,≥ 512
+"cosine, shrink 50 (lama)",50,0.5,128,0.0,0.19574921087668687,≥ 512
+"cosine, shrink 0",0,0.5,48,7.198977178419149e-06,0.1657507715912383,≥ 512
+"asymmetric α=1, shrink 0",0,1.0,1,8.435393481350884e-05,0.0,10
+"asymmetric α=1.5, shrink 0",0,1.5,1,0.0,0.0,

@@ -40,12 +40,15 @@ class Split:
 
 def global_timepoint_split(df: pd.DataFrame, q: float = 0.9, val_frac: float = 0.1,
                            include_test_history_in_train: bool = True,
-                           seed: int = 0) -> Split:
+                           seed: int = 0, n_val_users: int | None = None) -> Split:
     """Split global timepoint (Sec 4.1.2).
 
     User yang masih aktif setelah GT menjadi user test. Untuk Item-Based, paper
     mengeluarkan riwayat user test dari data latih, jadi set
     include_test_history_in_train=False.
+
+    Validasi diambil acak per user [12]. Kalau n_val_users diisi, jumlah user
+    validasi tetap (Time to Split memakai 1024) dan val_frac diabaikan.
     """
     df = df.sort_values(["timestamp", "u", "i"], kind="mergesort")
     gt = df["timestamp"].quantile(q)
@@ -57,7 +60,8 @@ def global_timepoint_split(df: pd.DataFrame, q: float = 0.9, val_frac: float = 0
 
     rng = np.random.default_rng(seed)
     other = np.array(sorted(set(before["u"].unique()) - test_users))
-    val_users = set(rng.choice(other, size=int(len(other) * val_frac), replace=False))
+    size = min(n_val_users, len(other)) if n_val_users else int(len(other) * val_frac)
+    val_users = set(rng.choice(other, size=size, replace=False))
 
     val_df = before[before["u"].isin(val_users)]
     val_seq = val_df.groupby("u")["i"].apply(list)
@@ -79,19 +83,22 @@ def to_matrix(df: pd.DataFrame, n_users: int, n_items: int) -> sp.csr_matrix:
 
 
 class ItemKNN:
-    """ItemKNN dengan cosine similarity (Sarwar dkk., 2001).
+    """ItemKNN dengan (asymmetric) cosine similarity (Sarwar dkk., 2001).
 
-    sim(a, b) = G[a,b] / (√G[a,a] · √G[b,b] + shrink),  dengan G = XᵀX.
+    S[i, j] = G[i,j] / (c_i^(1-alpha) · c_j^alpha + shrink),  G = XᵀX, c = G.diagonal()
+    i = item di riwayat, j = kandidat. alpha = 0.5 adalah cosine biasa; alpha > 0.5
+    makin menghukum kandidat populer (asymmetric cosine, rumus seperti Dacrema dkk. 2019).
     Skor sebuah item adalah jumlah kemiripannya dengan item di riwayat user.
     """
 
-    def __init__(self, k: int = 100, shrink: float = 0.0):
-        self.k, self.shrink = k, shrink
+    def __init__(self, k: int | None = 100, shrink: float = 0.0, alpha: float = 0.5):
+        self.k, self.shrink, self.alpha = k, shrink, alpha
 
     def fit(self, X: sp.csr_matrix):
         G = (X.T @ X).toarray().astype(np.float32)
-        norms = np.sqrt(np.diag(G)).astype(np.float32)
-        S = G / (np.outer(norms, norms) + self.shrink + 1e-12)
+        c = np.maximum(np.diag(G).astype(np.float64), 1.0)   # item tanpa interaksi: G-nya 0, cegah 0^negatif
+        den = np.outer(c ** (1 - self.alpha), c ** self.alpha).astype(np.float32)
+        S = G / (den + self.shrink + 1e-12)
         np.fill_diagonal(S, 0.0)
         if self.k and self.k < S.shape[0]:
             # hanya k tetangga terdekat yang disimpan
@@ -189,6 +196,29 @@ def tune(model_cls, grid: list[dict], X, split: Split, n_items: int, K: int = 10
         results.append((params, float(ndcg.mean())))
     best = max(results, key=lambda r: r[1])
     return best[0], results
+
+
+def random_grid(space: dict, n: int = 20, seed: int = 0) -> list[dict]:
+    """n titik acak dari ruang hyperparameter (paper: "20 random points from the
+    hyperparameter grid"). Nilai space berupa list (dipilih acak) atau tuple
+    ("int" | "uniform" | "log", low, high)."""
+    rng = np.random.default_rng(seed)
+    out = []
+    for _ in range(n):
+        p = {}
+        for name, v in space.items():
+            if isinstance(v, list):
+                p[name] = v[rng.integers(len(v))]
+            elif v[0] == "int":
+                p[name] = int(rng.integers(v[1], v[2] + 1))
+            elif v[0] == "uniform":
+                p[name] = round(float(rng.uniform(v[1], v[2])), 3)
+            elif v[0] == "log":
+                p[name] = round(float(np.exp(rng.uniform(np.log(v[1]), np.log(v[2])))), 1)
+            else:
+                raise ValueError(f"jenis ruang tidak dikenal: {v}")
+        out.append(p)
+    return out
 
 
 def user_based_curve(model, split: Split, n_items: int, Ns=DEFAULT_NS, K: int = 10,
@@ -289,12 +319,12 @@ class ItemBasedItemKNN:
     """
 
     def __init__(self, split: Split, n_users: int, n_items: int, shrink: float = 0.0,
-                 Ks=(1, 5, 10, 50, 100)):
-        self.split, self.n_items, self.shrink, self.Ks = split, n_items, shrink, tuple(Ks)
+                 alpha: float = 0.5, Ks=(1, 5, 10, 50, 100)):
+        self.split, self.n_items, self.shrink, self.alpha, self.Ks = split, n_items, shrink, alpha, tuple(Ks)
         self.Kp1 = max(Ks) + 1
         self.X = to_matrix(split.train, n_users, n_items).tocsc()
-        self.S = ItemKNN(k=None, shrink=shrink).fit(self.X.tocsr()).S
-        self.norms = np.sqrt(np.asarray(self.X.sum(axis=0)).ravel())
+        self.S = ItemKNN(k=None, shrink=shrink, alpha=alpha).fit(self.X.tocsr()).S
+        self.counts = np.maximum(np.asarray(self.X.sum(axis=0)).ravel().astype(np.float64), 1.0)
         self.users = list(split.test_hist)
         self.base = [split.test_hist[u] for u in self.users]
         self.hold = [split.test_holdout[u] for u in self.users]
@@ -334,7 +364,7 @@ class ItemBasedItemKNN:
         """sim(·, i) ketika item i hanya punya interaksi dari keep_users."""
         N = len(keep_users)
         co = np.asarray(self.X[keep_users].sum(axis=0)).ravel()
-        col = co / (self.norms * np.sqrt(N) + self.shrink + 1e-12)
+        col = co / (self.counts ** (1 - self.alpha) * N ** self.alpha + self.shrink + 1e-12)
         col[item] = 0.0
         return col
 
@@ -387,6 +417,39 @@ class ItemBasedItemKNN:
             if verbose and c % 100 == 0:
                 print(f"[{c}/{len(items)}] item selesai")
         return pd.DataFrame(rows)
+
+
+def verify_fast_vs_retrain(ibk: ItemBasedItemKNN, n_users: int, items, Ns, seed: int = 0) -> pd.DataFrame:
+    """Bandingkan hitung cepat ItemBasedItemKNN dengan latih ulang ItemKNN penuh
+    pada (item, N) yang sama dan N interaksi yang sama."""
+    rng = np.random.default_rng(seed)
+    train = ibk.split.train
+    rows = []
+    for item in items:
+        M = np.flatnonzero(train["i"].values == item)
+        prep = ibk.prepare(item)
+        hists = []
+        for b, h in zip(ibk.base, ibk.hold):
+            b = [x for x in b if x != item]
+            h = [x for x in h if x != item]
+            hists += [b + h[:t] for t in range(len(h))]
+        for N in Ns:
+            if N > len(M):
+                break
+            keep = rng.choice(M, size=N, replace=False)
+            fast = ibk.metrics(ibk.ranks(prep, ibk.column(item, train["u"].values[keep])))
+            tau = train.drop(train.index[np.setdiff1d(M, keep)])
+            model = ItemKNN(k=None, shrink=ibk.shrink, alpha=ibk.alpha).fit(to_matrix(tau, n_users, ibk.n_items))
+            recs = recommend(model, hists, ibk.n_items, max(ibk.Ks))
+            for K in ibk.Ks:
+                h, n = modified_hit_ndcg(recs[:, :K], item)
+                rows.append({"item": int(item), "N": N, "K": K,
+                             "HR*_cepat": fast[f"HR*@{K}"], "HR*_latih_ulang": h,
+                             "NDCG*_cepat": fast[f"NDCG*@{K}"], "NDCG*_latih_ulang": n})
+    out = pd.DataFrame(rows)
+    out["selisih_HR*"] = (out["HR*_cepat"] - out["HR*_latih_ulang"]).abs()
+    out["selisih_NDCG*"] = (out["NDCG*_cepat"] - out["NDCG*_latih_ulang"]).abs()
+    return out
 
 
 def aggregate_item_based(df: pd.DataFrame) -> pd.DataFrame:

@@ -90,31 +90,35 @@ Langkah dan kode yang sama kemudian kami jalankan pada data asli MovieLens-1M ya
 
 ## Slide 17: Data ML-1M
 
-Statistik datanya sama persis dengan paper: 6.040 user, 3.706 film, dan sekitar satu juta interaksi. Titik GT jatuh pada 29 Desember 2000, dengan 1.180 user test. Hyperparameter dipilih melalui data validasi, dan ItemKNN menggunakan k sebesar 400 dan shrink sebesar 50.
+Statistik datanya sama persis dengan paper: 6.040 user, 3.706 film, dan sekitar satu juta interaksi. Titik GT jatuh pada 29 Desember 2000, dengan 1.180 user test dan 1.024 user validasi. Hyperparameter dipilih dengan 20 percobaan acak, sama seperti paper, dari rentang yang dipakai Dacrema dan kawan-kawan. Hasilnya, ItemKNN menggunakan k sebesar 406 dan shrink sebesar 28, sedangkan EASE menggunakan lambda sekitar 910.
 
 Pada contoh rekomendasi ini, hampir semua film yang muncul adalah film populer, seperti Forrest Gump dan Star Wars. Hal ini akan penting pada pembahasan berikutnya.
 
 ## Slide 18: Hasil User-Based
 
-Garis biru menunjukkan ItemKNN, sedangkan garis putus-putus menunjukkan EASE. Hit Rate naik dari 0.032 pada N 1 menjadi 0.049 pada N 4, lalu hampir mendatar di kisaran 0.05 sampai 0.06. Threshold kami adalah 4, sama dengan paper. Untuk EASE, kami memperoleh 4 sampai 5, sedangkan paper memperoleh 5. Dengan demikian, hasil User-Based sesuai dengan paper.
+Garis biru menunjukkan ItemKNN, sedangkan garis putus-putus menunjukkan EASE. Hit Rate ItemKNN naik dari 0.032 pada N 1 menjadi 0.048 pada N 4, lalu hampir mendatar di kisaran 0.05 sampai 0.06. Threshold kami adalah 4, sama dengan paper.
 
-Namun, jumlah user test tidak terlalu banyak dan pita kepercayaannya saling tumpang tindih, sehingga angka 4 sebaiknya dibaca sebagai "sekitar 4".
+Untuk EASE, kami memperoleh 3, sedangkan paper memperoleh 5. Namun, potongan 1 ke 3 dan potongan 3 ke 5 hampir sama curamnya. Jika potongan kedua yang terpilih, hasilnya tepat 5. Jadi perbedaannya berasal dari aturan pemilihan potongan, bukan dari bentuk grafik.
+
+Jumlah user test tidak terlalu banyak dan pita kepercayaannya saling tumpang tindih, sehingga angka 4 sebaiknya dibaca sebagai "sekitar 4".
 
 ## Slide 19: Hasil Item-Based
 
 Pada bagian ini, hasilnya berbeda. Area kuning menunjukkan rentang yang diuji paper, yaitu sampai N 64. Pada rentang ini, tidak ada satu film pun yang masuk top-100, sehingga grafiknya datar di nol dan threshold tidak ditemukan. Sementara itu, paper memperoleh threshold 9, yang ditunjukkan oleh garis merah.
 
-Kami kemudian memperluas pengujian sampai N 512. Film baru mulai muncul pada sekitar 100 sampai 200 interaksi, dan grafiknya masih naik pada N 512. Jadi, yang dapat kami simpulkan hanyalah bahwa threshold film untuk ItemKNN kami berada di atas sekitar 400 interaksi.
+Kami kemudian memperluas pengujian sampai N 512. Film baru mulai muncul pada sekitar 128 sampai 192 interaksi, dan grafiknya masih naik pada N 512. Jadi, yang dapat kami simpulkan hanyalah bahwa threshold film untuk ItemKNN kami paling sedikit 512 interaksi.
 
 ## Slide 20: Mengapa hasil Item-Based berbeda
 
-Kami telah memastikan bahwa perbedaan ini bukan kesalahan implementasi. Perhitungan cepat yang kami gunakan menghasilkan nilai yang sama dengan pelatihan ulang penuh. Film dengan data lengkap juga tetap direkomendasikan secara normal: film terpopuler masuk top-100 pada 99,5 persen titik evaluasi, dan film ke-300 pada 25 persen. Namun, film dengan 177 interaksi tidak pernah masuk sama sekali.
+Kami telah memastikan bahwa perbedaan ini bukan kesalahan implementasi. Perhitungan cepat yang kami gunakan menghasilkan nilai yang sama dengan pelatihan ulang penuh; selisihnya hanya pembulatan komputer. Film dengan data lengkap juga tetap direkomendasikan: film terpopuler masuk top-100 pada semua titik evaluasi, film ke-200 pada 59 persen, tetapi film ke-1000 dengan 160 interaksi tidak pernah masuk.
 
-Dugaan kami, ItemKNN yang kami gunakan sangat condong ke film populer. Skor sebuah film merupakan jumlah kemiripannya dengan 150 sampai 200 film di riwayat user. Film populer mirip dengan hampir semua film, sehingga skornya selalu menumpuk. Selain itu, parameter shrink yang kami gunakan juga memperkecil kemiripan film yang penontonnya sedikit. Paper tidak menjelaskan detail ItemKNN yang digunakan dan kodenya tidak dapat kami akses, sehingga dugaan ini belum dapat dipastikan.
+Penyebabnya, ItemKNN cosine sangat condong ke film populer. Skor sebuah film adalah jumlah kemiripannya dengan sekitar 150 film di riwayat user, dan film populer mirip dengan hampir semua film.
+
+Kami juga menguji apakah shrink atau rumus kemiripan penyebabnya. Shrink berpengaruh: tanpa shrink, film mulai muncul di 48 interaksi, bukan 192. Namun pada N 64 hasilnya tetap hampir nol. Sebaliknya, jika kemiripan dibagi lebih kuat dengan popularitas, yaitu asymmetric cosine dengan alfa 1 atau lebih, biasnya terbalik: film yang hanya punya 1 interaksi justru paling sering direkomendasikan, dan grafiknya turun. Jadi kurva paper kemungkinan berada di antara kedua varian ini. Paper tidak menjelaskan varian ItemKNN yang digunakan dan kodenya tidak dapat kami akses, sehingga kami belum dapat memastikannya.
 
 ## Slide 21: Kesimpulan
 
-Hasil User-Based kami sesuai dengan paper: user sudah warm setelah sekitar 4 interaksi. Hasil Item-Based belum sesuai. Dengan konfigurasi ItemKNN kami, film baru muncul setelah 100 sampai 200 interaksi, sedangkan paper memperoleh 9. Kami belum menemukan tuning atau varian ItemKNN yang tepat untuk mereproduksi angka paper.
+Hasil User-Based kami sesuai dengan paper: user sudah warm setelah sekitar 4 interaksi untuk ItemKNN. Untuk EASE kami memperoleh 3, sedikit di bawah paper, karena dua potongan grafik hampir sama curamnya. Hasil Item-Based belum sesuai. Dengan ItemKNN cosine, film baru muncul setelah 128 sampai 192 interaksi, sedangkan paper memperoleh 9. Uji tambahan menunjukkan bahwa rumus kemiripan bahkan dapat membalik arah grafiknya.
 
 Meskipun demikian, temuan ini sejalan dengan pesan paper. Model yang sama-sama bernama ItemKNN dapat menghasilkan threshold yang sangat berbeda. Oleh karena itu, threshold sebaiknya diukur untuk setiap model dan dataset, bukan ditebak.
 
@@ -130,5 +134,6 @@ Demikian presentasi dari kami. Kode dan notebook dapat diakses di repositori Git
 - **Asumsi apa saja yang digunakan?** Lebar window 3 titik (2 pada data contoh), threshold diambil dari titik terakhir window, dan semua film yang pernah ditonton user dikeluarkan dari kandidat rekomendasi.
 - **Mengapa hanya menggunakan ML-1M?** Dataset ini paling padat dan memiliki angka pembanding di paper.
 - **Mengapa tidak menggunakan leave-one-out?** Cara tersebut dapat membocorkan informasi dari masa depan ke model.
-- **Mengapa jumlah film yang dirata-rata semakin sedikit pada N besar?** Yang dihitung hanya film yang memiliki minimal N interaksi. Pada N 512 hanya tersisa 64 film, semuanya film populer, sehingga sebagian kenaikan grafik juga disebabkan oleh perubahan kelompok film tersebut.
+- **Mengapa jumlah film yang dirata-rata semakin sedikit pada N besar?** Yang dihitung hanya film yang memiliki minimal N interaksi. Pada N 512 hanya tersisa 55 film, semuanya film populer, sehingga sebagian kenaikan grafik juga disebabkan oleh perubahan kelompok film tersebut.
+- **Apakah shrink sudah diuji selain hasil tuning?** Sudah: shrink 0, 50, dan 427 (hasil tuning), ditambah asymmetric cosine dengan alfa 1 dan 1,5. Semua varian cosine tetap nol di N 64; varian asymmetric membalik arah grafik.
 - **Mengapa threshold user dibaca "sekitar 4"?** Confidence interval antar nilai N saling tumpang tindih. Paper juga menuliskan ± 1.4.
