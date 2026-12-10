@@ -5,3 +5,4 @@ matplotlib>=3.8
 nbformat
 nbconvert
 ipykernel
+streamlit>=1.32
