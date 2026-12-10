@@ -1,0 +1,16 @@
+# Dependensi khusus untuk menjalankan prototipe Cold-to-Warm Simulator
+# Instalasi: pip install -r prototype/requirements.txt
+
+# Core scientific stack (selaras dengan requirements.txt root)
+numpy>=1.26
+pandas>=2.0
+scipy>=1.11
+
+# UI & Visualisasi Interaktif
+streamlit>=1.38
+altair>=5.3
+requests>=2.31
+
+# Pengujian
+pytest>=8.0
+-r prototype/requirements.txt
