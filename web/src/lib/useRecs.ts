@@ -2,6 +2,8 @@ import { useMemo } from 'react'
 import { useData, type UserCurve } from './data'
 import { because, popularTop, scoreHistory, topK, type Knn } from './recommender'
 
+const NONE: readonly number[] = []
+
 export interface Rec { i: number; reason?: string }
 export interface Recs {
   n: number
@@ -61,11 +63,13 @@ export function maturityAt(c: UserCurve, n: number): number | null {
   return Math.min(best / plateau, 1)
 }
 
-export function useRecs(history: number[], K = 12): Recs {
+/** `alsoExclude`: film yang tidak boleh direkomendasikan walau tidak ada di riwayat yang terlihat
+ *  (dipakai "Coba user asli": seluruh riwayat user dikeluarkan dari kandidat, seperti di eksperimen). */
+export function useRecs(history: number[], K = 12, alsoExclude: readonly number[] = NONE): Recs {
   const { knn, popOrder, meta, movies, userCurve, newFilms } = useData()
   return useMemo(() => {
     // film di baris "Baru ditambahkan" dianggap belum dikenal model, jadi tidak ikut direkomendasikan
-    const hidden = new Set(newFilms.map((f) => f.i))
+    const hidden = new Set([...newFilms.map((f) => f.i), ...alsoExclude])
     const seen = new Set([...history, ...hidden])
     const forYou = history.length === 0 ? [] : topK(scoreHistory(knn, history), seen, K).map((i) => {
       const b = because(knn, history, i, 1)
@@ -81,5 +85,5 @@ export function useRecs(history: number[], K = 12): Recs {
       forYou, popular, moreLike,
       changes: changeLog(knn, history, K, hidden),
     }
-  }, [history, K, knn, popOrder, meta, movies, userCurve, newFilms])
+  }, [history, K, alsoExclude, knn, popOrder, meta, movies, userCurve, newFilms])
 }

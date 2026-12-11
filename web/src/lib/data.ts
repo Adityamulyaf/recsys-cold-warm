@@ -41,12 +41,27 @@ export interface NewFilm {
   steps: { N: number; HR10: number; HR100: number; neighbors: number[] }[]
 }
 
+/** User test asli untuk "Coba user asli". */
+export interface ReplayUser {
+  u: number
+  /** film pertama yang ditonton setelah tanggal batas (kunci jawaban) */
+  gt: number
+  /** seluruh riwayat sebelum tanggal batas; semuanya dikeluarkan dari kandidat, seperti di eksperimen */
+  hist: number[]
+  /** urutan film ditambahkan (permutasi acak dari hist) */
+  steps: number[]
+  /** peringkat gt versi Python di setiap N (untuk tes) */
+  ranks: number[]
+  hit: boolean
+}
+
 export interface Data {
   meta: Meta
   movies: Movies
   knn: Knn
   userCurve: UserCurve
   newFilms: NewFilm[]
+  replay: ReplayUser[]
   popOrder: number[]
 }
 
@@ -80,14 +95,15 @@ async function binary(f: string, onProgress: (p: number) => void): Promise<Array
 }
 
 export async function loadData(onProgress: (p: number) => void): Promise<Data> {
-  const [meta, movies, userCurve, newFilms, knnBuf] = await Promise.all([
+  const [meta, movies, userCurve, newFilms, replay, knnBuf] = await Promise.all([
     json<Meta>('meta.json'),
     json<Movies>('movies.json'),
     json<UserCurve>('user_curve.json'),
     json<NewFilm[]>('new_films.json'),
+    json<ReplayUser[]>('replay.json'),
     binary('knn.bin', onProgress),
   ])
-  return { meta, movies, userCurve, newFilms, knn: parseKnn(knnBuf), popOrder: popularityOrder(movies.pop) }
+  return { meta, movies, userCurve, newFilms, replay, knn: parseKnn(knnBuf), popOrder: popularityOrder(movies.pop) }
 }
 
 export const DataContext = createContext<Data | null>(null)

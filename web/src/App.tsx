@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Changes } from './components/Changes'
 import { Header } from './components/Header'
 import { NewFilmPanel } from './components/NewFilmPanel'
+import { ReplayPanel, ReplayPicker } from './components/Replay'
 import { Row } from './components/Row'
 import { DataContext, loadData, useData, type Data } from './lib/data'
 import { GENRE_ID } from './lib/ui'
@@ -28,15 +29,21 @@ export default function App() {
 }
 
 function Catalog() {
-  const { movies, popOrder, meta, newFilms } = useData()
+  const { movies, popOrder, meta, newFilms, replay: replayUsers } = useData()
   const thr = meta.thresholdUser
-  const [history, setHistory] = useState<number[]>([])
+  const [ownHistory, setOwnHistory] = useState<number[]>([])
+  // "Coba user asli": riwayat diambil dari user test; klik poster sendiri mengakhiri mode ini.
+  const [replay, setReplay] = useState<{ k: number; N: number } | null>(null)
+  const ruser = replay ? replayUsers[replay.k] : null
+  const history = useMemo(() => (ruser && replay ? ruser.steps.slice(0, replay.N) : ownHistory), [ruser, replay, ownHistory])
   const watched = useMemo(() => new Set(history), [history])
-  const toggle = useCallback((i: number) => {
-    setHistory((h) => (h.includes(i) ? h.filter((x) => x !== i) : [...h, i]))
-  }, [])
-  const watch = useCallback((i: number) => setHistory((h) => (h.includes(i) ? h : [...h, i])), [])
-  const recs = useRecs(history, K_ROW)
+  const edit = useCallback((f: (h: number[]) => number[]) => {
+    setOwnHistory(f(history))
+    setReplay(null)
+  }, [history])
+  const toggle = useCallback((i: number) => edit((h) => (h.includes(i) ? h.filter((x) => x !== i) : [...h, i])), [edit])
+  const watch = useCallback((i: number) => edit((h) => (h.includes(i) ? h : [...h, i])), [edit])
+  const recs = useRecs(history, K_ROW, ruser?.hist)
   const [openFilm, setOpenFilm] = useState<number | null>(null)
   const closeFilm = useCallback(() => setOpenFilm(null), [])
   const newSet = useMemo(() => new Set(newFilms.map((f) => f.i)), [newFilms])
@@ -59,13 +66,18 @@ function Catalog() {
   const left = thr - n
   const last = history.at(-1)
   const justIn = new Set(recs.changes.at(-1)?.entered ?? [])
-  const forYou = recs.forYou.map((r) => (justIn.has(r.i) ? { ...r, badge: 'Baru masuk' } : r))
+  const forYou = recs.forYou.map((r, k) =>
+    ruser && r.i === ruser.gt && k < meta.K ? { ...r, badge: 'HIT' }
+      : justIn.has(r.i) ? { ...r, badge: 'Baru masuk' } : r)
   const film = newFilms.find((f) => f.i === openFilm)
 
   return (
     <>
       <Header n={history.length} watched={watched} onWatch={watch} />
       <main className="pb-16 pt-4">
+        {ruser && replay
+          ? <ReplayPanel user={ruser} N={replay.N} setN={(N) => setReplay({ ...replay, N })} onExit={() => setReplay(null)} />
+          : <ReplayPicker onPick={(k) => { setReplay({ k, N: 1 }); scrollTo({ top: 0, behavior: 'smooth' }) }} />}
         {n > 0 && (
           <Row
             title={<span className="flex items-center gap-3">
@@ -76,8 +88,8 @@ function Catalog() {
               </motion.span>
             </span>}
             note={recs.warm
-              ? `ItemKNN dari ${n} film yang kamu tonton. Sudah warm: film tambahan hanya sedikit memperbaiki daftar ini.`
-              : `ItemKNN dari ${n} film yang kamu tonton. Masih cold: daftar ini masih banyak berubah, ` +
+              ? `ItemKNN dari ${n} film yang ${ruser ? 'ia' : 'kamu'} tonton. Sudah warm: film tambahan hanya sedikit memperbaiki daftar ini.`
+              : `ItemKNN dari ${n} film yang ${ruser ? 'ia' : 'kamu'} tonton. Masih cold: daftar ini masih banyak berubah, ` +
                 `dan baru stabil setelah ${thr} film (${left} lagi).`}
             items={forYou}
             watched={watched}
@@ -100,11 +112,11 @@ function Catalog() {
         )}
         {history.length > 0 && (
           <Row
-            title="Riwayatmu"
+            title={ruser ? `Riwayat user ${ruser.u}` : 'Riwayatmu'}
             items={[...history].reverse().map((i) => ({ i }))}
             watched={watched}
             onToggle={toggle}
-            action={<button onClick={() => setHistory([])} className="mr-2 text-sm text-mute underline-offset-2 hover:text-ink hover:underline">Hapus semua</button>}
+            action={<button onClick={() => edit(() => [])} className="mr-2 text-sm text-mute underline-offset-2 hover:text-ink hover:underline">Hapus semua</button>}
           />
         )}
         <Row

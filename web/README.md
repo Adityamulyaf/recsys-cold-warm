@@ -10,6 +10,10 @@ Di bawah Untukmu ada daftar berapa film yang berganti setiap kali satu film dita
 dibanding rata-rata user test (sekitar 7 dari 12 di 1 → 2 film, sekitar 1 di 20 film).
 Poster yang baru masuk diberi label "Baru masuk".
 
+"Coba user asli" memutar ulang riwayat 6 user test (3 berakhir HIT, 3 berakhir Miss). Film
+ditambahkan satu per satu, dan di setiap N terlihat peringkat film pertama yang user itu tonton
+setelah tanggal batas. HIT berarti masuk 10 besar, sama seperti HR@10 di eksperimen.
+
 Baris "Baru ditambahkan" menunjukkan sisi Item-Based: 16 film yang dipura-purakan baru.
 Klik salah satunya untuk menggeser jumlah penonton (1 sampai 512) dan melihat seberapa
 sering film itu masuk Top-10/Top-100 user test, serta film apa yang dianggap mirip. Labelnya

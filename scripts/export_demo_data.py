@@ -12,6 +12,8 @@ Isi ekspor:
                      supaya browser bisa menghitung rekomendasi untuk riwayat apa pun
   user_curve.json    HR@10 / NDCG@10 vs N untuk ItemKNN dan fallback populer, plus rata-rata
                      berapa film Top-12 yang berganti saat satu film ditambahkan ke riwayat
+  replay.json        beberapa user test asli (sebagian HIT, sebagian Miss): urutan film yang
+                     ditambahkan, film pertama setelah GT, dan peringkatnya di setiap N
   new_films.json     sisi Item-Based: untuk beberapa film yang dipura-purakan baru, metrik
                      HR*@K dan tetangga terdekat di setiap jumlah penonton N (ItemBasedItemKNN)
 Selain itu web/tests/fixtures/parity.json berisi contoh riwayat + Top-10 hasil Python,
@@ -47,6 +49,8 @@ N_PARITY = 400
 K_ROW = 12              # jumlah film di baris Untukmu
 CHURN_MAX_N = 20
 N_NEW_FILMS = 16
+REPLAY_MAX_N = 20
+N_REPLAY_HIT, N_REPLAY_MISS = 3, 3
 ARTICLES = ("The", "A", "An", "Les", "La", "Le", "Il", "Das", "Der", "Die", "El")
 
 
@@ -190,6 +194,53 @@ def main() -> None:
             steps.append(dict(N=N, HR10=r(m["HR*@10"]), HR100=r(m["HR*@100"]),
                               neighbors=[int(j) for j in top if col[j] > 0]))
         new_films.append(dict(i=item, nTrain=int(len(by_item[item])), steps=steps))
+    # ---- replay.json: user test asli. Seperti user_based_curve: N film acak dari riwayat sebelum GT,
+    # target = film pertama setelah GT, kandidat tanpa seluruh riwayat user. Di sini N film itu
+    # bertingkat (awal dari satu permutasi acak) supaya bisa ditambah satu per satu.
+    print("Contoh user asli ...")
+    new_set = {f["i"] for f in new_films}
+
+    def csr_scores(hist):
+        sc = np.zeros(n_items)
+        for h in hist:
+            sc[cols[indptr[h]:indptr[h + 1]]] += vals[indptr[h]:indptr[h + 1]]
+        return sc
+
+    def rank_of(sc, excl, t):
+        ok = np.ones(n_items, bool); ok[excl] = False; ok[t] = False
+        return int(1 + (ok & ((sc > sc[t]) | ((sc == sc[t]) & (np.arange(n_items) < t)))).sum())
+
+    hits, misses = [], []
+    order_users = sorted(split.test_hist)
+    np.random.default_rng(0).shuffle(order_users)
+    for u in order_users:
+        L = [int(x) for x in split.test_hist[u]]
+        gt = int(split.test_holdout[u][0])
+        if not (12 <= len(L) <= 40) or gt in new_set or new_set & set(L):
+            continue
+        perm = np.random.default_rng(u).permutation(len(L))[:REPLAY_MAX_N]
+        ranks, clean = [], True
+        for N in range(1, len(perm) + 1):
+            hist = [L[j] for j in sorted(perm[:N])]          # urutan waktu dipertahankan
+            sc = csr_scores(hist)
+            ranks.append(rank_of(sc, L, gt))
+            sc[L] = -np.inf
+            if new_set & set(np.argsort(-sc, kind="stable")[:K_ROW].tolist()):
+                clean = False; break                        # film "baru" disembunyikan di app
+        if not clean:
+            continue
+        rec = dict(u=int(u), gt=gt, hist=L, steps=[L[j] for j in perm], ranks=ranks)
+        early_miss = ranks[0] > K and ranks[1] > K
+        if len(hits) < N_REPLAY_HIT and early_miss and pop_rank[gt] <= 400 and all(x <= K for x in ranks[3:10]):
+            hits.append(dict(rec, hit=True))
+        elif len(misses) < N_REPLAY_MISS and pop_rank[gt] <= 300 and all(x > K for x in ranks):
+            misses.append(dict(rec, hit=False))
+        if len(hits) == N_REPLAY_HIT and len(misses) == N_REPLAY_MISS:
+            break
+    replay = [x for pair in zip(hits, misses) for x in pair]
+    for x in replay:
+        print(f"  user {x['u']:>5} {'HIT ' if x['hit'] else 'Miss'} target {titles[x['gt']][:30]:<30} peringkat {x['ranks'][:6]}")
+
     raw_ib = pd.read_csv(ROOT / "results" / "item_based_itemknn_raw.csv")
     agg = cw.aggregate_item_based(raw_ib)
     thr_item, _ = cw.detect_threshold(agg.N, agg["NDCG*@10"])
@@ -219,6 +270,7 @@ def main() -> None:
     print(f"  {'knn.bin':16s} {(OUT / 'knn.bin').stat().st_size / 1024:8.1f} KB")
     dump("user_curve.json", user_curve)
     dump("new_films.json", new_films)
+    dump("replay.json", replay)
     print(f"Selesai dalam {time.time() - t0:.0f} detik")
     if mism:
         sys.exit(f"GAGAL: {mism} Top-10 berbeda antara CSR dan ItemKNN.score")
