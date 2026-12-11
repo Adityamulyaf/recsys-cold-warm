@@ -1,0 +1,1 @@
+{"dataset":{"name":"MovieLens-1M","users":6040,"items":3706,"interactions":1000209},"gtDate":"2000-12-29","testUsers":1180,"ubParams":{"k":406,"shrink":28.0,"alpha":0.5},"K":10,"thresholdUser":4,"paperUser":"4 ± 1.4","thresholdItem":512,"paperItem":"9 ± 1.8","itemFirstTop100":128,"ibEvalSteps":95812}
