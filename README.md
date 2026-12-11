@@ -12,6 +12,8 @@ Metode paper adalah **framework evaluasi** untuk mencari berapa interaksi yang d
 | `notebooks/01_toy_example.ipynb` | contoh hitung manual (6 user × 6 item) dari input sampai threshold, untuk slide |
 | `notebooks/02_ml1m_experiment.ipynb` | eksperimen MovieLens-1M; hasilnya dibandingkan dengan Table 2 paper |
 | `results/` | grafik & CSV hasil notebook 02 |
+| `web/` | demo web interaktif (React, statis); data diekspor oleh `scripts/export_demo_data.py`, lihat [web/README.md](web/README.md) |
+| `prototype/` | prototipe Streamlit sebelumnya |
 | `docs/` | paper, slide, dan deskripsi tugas |
 
 ## Menjalankan
