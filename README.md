@@ -14,6 +14,7 @@ Metode paper adalah **framework evaluasi** untuk mencari berapa interaksi yang d
 | `results/` | grafik & CSV hasil notebook 02 |
 | `web/` | demo web interaktif (React, statis); data diekspor oleh `scripts/export_demo_data.py`, lihat [web/README.md](web/README.md) |
 | `prototype/` | prototipe Streamlit sebelumnya |
+| `app.py`, `src/demo_backend.py` | demo Streamlit (Andre): `streamlit run app.py` |
 | `docs/` | paper, slide, dan deskripsi tugas |
 
 ## Menjalankan
