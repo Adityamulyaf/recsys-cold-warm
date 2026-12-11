@@ -6,10 +6,12 @@ import { pct, posterColor } from '../lib/ui'
 /** Panel samping: film yang dipura-purakan baru masuk katalog, dan apa yang terjadi
  *  saat jumlah penontonnya bertambah (sisi Item-Based). */
 export function NewFilmPanel({ film, onClose }: { film: NewFilm; onClose: () => void }) {
-  const { meta, movies } = useData()
+  const { meta, movies, posters } = useData()
   const thr = meta.thresholdItem
   const [k, setK] = useState(0)
+  const [imgFailed, setImgFailed] = useState(false)
   const step = film.steps[k]
+  const posterUrl = posters[film.i]
   const maxHR = Math.max(...film.steps.map((s) => s.HR100), 0.01)
   const closeBtn = useRef<HTMLButtonElement>(null)
 
@@ -32,7 +34,17 @@ export function NewFilmPanel({ film, onClose }: { film: NewFilm; onClose: () => 
         initial={{ x: '100%' }} animate={{ x: 0 }} exit={{ x: '100%' }} transition={{ type: 'tween', duration: 0.22 }}
         className="absolute inset-y-0 right-0 flex w-[min(30rem,100vw)] flex-col overflow-y-auto bg-white">
         <div className="flex items-start gap-4 border-b border-line p-5">
-          <span className="aspect-[2/3] w-16 shrink-0 rounded" style={{ background: posterColor(movies.movieId[film.i]) }} />
+          <span className="relative aspect-[2/3] w-16 shrink-0 overflow-hidden rounded" style={{ background: posterColor(movies.movieId[film.i]) }}>
+            {posterUrl && !imgFailed && (
+              <img
+                src={posterUrl}
+                alt=""
+                referrerPolicy="no-referrer"
+                onError={() => setImgFailed(true)}
+                className="h-full w-full object-cover"
+              />
+            )}
+          </span>
           <div className="min-w-0 flex-1">
             <p className="text-sm text-mute">Film baru (simulasi)</p>
             <h2 className="font-display text-xl font-bold leading-tight tracking-tight">{title}</h2>

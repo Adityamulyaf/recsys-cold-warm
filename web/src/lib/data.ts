@@ -58,6 +58,7 @@ export interface ReplayUser {
 export interface Data {
   meta: Meta
   movies: Movies
+  posters: (string | null)[]
   knn: Knn
   userCurve: UserCurve
   newFilms: NewFilm[]
@@ -95,15 +96,19 @@ async function binary(f: string, onProgress: (p: number) => void): Promise<Array
 }
 
 export async function loadData(onProgress: (p: number) => void): Promise<Data> {
-  const [meta, movies, userCurve, newFilms, replay, knnBuf] = await Promise.all([
+  const [meta, movies, posters, userCurve, newFilms, replay, knnBuf] = await Promise.all([
     json<Meta>('meta.json'),
     json<Movies>('movies.json'),
+    json<(string | null)[]>('posters.json').catch(() => [] as (string | null)[]),
     json<UserCurve>('user_curve.json'),
     json<NewFilm[]>('new_films.json'),
     json<ReplayUser[]>('replay.json'),
     binary('knn.bin', onProgress),
   ])
-  return { meta, movies, userCurve, newFilms, replay, knn: parseKnn(knnBuf), popOrder: popularityOrder(movies.pop) }
+  const safePosters = posters.length === movies.title.length
+    ? posters
+    : new Array<string | null>(movies.title.length).fill(null)
+  return { meta, movies, posters: safePosters, userCurve, newFilms, replay, knn: parseKnn(knnBuf), popOrder: popularityOrder(movies.pop) }
 }
 
 export const DataContext = createContext<Data | null>(null)
