@@ -3,6 +3,7 @@ import { useData } from '../lib/data'
 import type { Change } from '../lib/useRecs'
 
 const SHOW = 8
+const fmt1 = (x?: number) => x?.toLocaleString('id-ID', { maximumFractionDigits: 1 }) ?? '-'
 
 /** Berapa film di Untukmu yang berganti setiap kali satu film ditambahkan ke riwayat.
  *  Langkah terbaru di atas; pembandingnya rata-rata dari user test di eksperimen. */
@@ -32,8 +33,8 @@ export function Changes({ changes, K }: { changes: Change[]; K: number }) {
             const a = avg(c.n)
             return (
               <motion.li key={c.n} layout initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
-                className={`grid grid-cols-[5.5rem_auto_1fr] items-center gap-3 text-sm ${c === latest ? '' : 'text-mute'}`}>
-                <span className="tnum whitespace-nowrap">{c.n - 1} → {c.n} film</span>
+                className={`grid grid-cols-[4.75rem_auto_1fr] items-center gap-3 text-sm ${c === latest ? '' : 'text-mute'}`}>
+                <span className="tnum whitespace-nowrap">Film ke-{c.n}</span>
                 <span className="flex gap-[3px]" role="img" aria-label={`${c.entered.length} dari ${K} film berganti`}>
                   {Array.from({ length: K }, (_, k) => (
                     <span key={k} className="h-3.5 w-2 rounded-[2px]"
@@ -42,7 +43,7 @@ export function Changes({ changes, K }: { changes: Change[]; K: number }) {
                 </span>
                 <span className="tnum min-w-0">
                   <b className="font-semibold">{c.entered.length}</b> dari {K} berganti
-                  {a !== undefined && <span className="text-faint"> (biasanya {a.toLocaleString('id-ID', { maximumFractionDigits: 1 })})</span>}
+                  {a !== undefined && <span className="text-faint"> (biasanya {fmt1(a)})</span>}
                 </span>
               </motion.li>
             )
@@ -54,12 +55,6 @@ export function Changes({ changes, K }: { changes: Change[]; K: number }) {
           Keluar dari daftar: {latest.left.map((i) => movies.title[i]).join(', ')}.
         </p>
       )}
-      <p className="mt-1 text-xs text-faint">
-        "Biasanya" = rata-rata dari {userCurve.churn.users.toLocaleString('id-ID')} user test MovieLens-1M yang menonton
-        film sesuai urutan waktu aslinya. Dari 1 ke 2 film rata-rata {avg(2)?.toLocaleString('id-ID', { maximumFractionDigits: 1 })} film
-        berganti; setelah {thr} film tinggal sekitar {avg(thr + 1)?.toLocaleString('id-ID', { maximumFractionDigits: 1 })}, dan
-        di 20 film sekitar {avg(20)?.toLocaleString('id-ID', { maximumFractionDigits: 1 })}.
-      </p>
     </div>
   )
 }
