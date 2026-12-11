@@ -91,13 +91,14 @@ export function ReplayPanel({ user, N, setN, onExit }: Props) {
           <Verdict hit={hit}>{hit ? `HIT, masuk ${K} besar` : `Miss, di luar ${K} besar`}</Verdict>
         </div>
 
-        <ol className="mt-3 max-w-md space-y-1">
+        <ol className="mt-3 max-w-lg space-y-1">
           <AnimatePresence initial={false}>
             {rows.map(({ n, r }) => (
               <motion.li key={n} layout initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
-                className={`tnum grid grid-cols-[4.75rem_4.5rem_1fr] text-sm ${n === N ? '' : 'text-mute'}`}>
+                className={`tnum grid grid-cols-[4.75rem_minmax(0,1fr)_4rem_2.5rem] gap-x-3 text-sm ${n === N ? '' : 'text-mute'}`}>
                 <span>Film ke-{n}</span>
-                <span>#{r.toLocaleString('id-ID')}</span>
+                <span className="truncate" title={movies.title[user.steps[n - 1]]}>+ {movies.title[user.steps[n - 1]]}</span>
+                <span className="text-right">#{r.toLocaleString('id-ID')}</span>
                 <span className={r <= K ? 'font-semibold text-ink' : ''}>{r <= K ? 'HIT' : 'Miss'}</span>
               </motion.li>
             ))}
