@@ -5,6 +5,13 @@ Implementasi skala kecil dari proposed method di paper
 
 Metode paper adalah **framework evaluasi** untuk mencari berapa interaksi yang dibutuhkan user atau item agar dianggap *warm*. Supaya framework ini menghasilkan rekomendasi, dipakai model dasar **ItemKNN** (dan **EASE^R**). Keduanya termasuk model yang dipakai di paper.
 
+**Kelompok 6:** Firizqi Aditya Mulya (L0124016), Andre Saputra (L0124038), Nurman Aqil Wicaksono (L0124139)
+
+- Demo web: <https://adityamulyaf.github.io/recsys-cold-warm/>
+- Data: [MovieLens-1M](https://files.grouplens.org/datasets/movielens/ml-1m.zip) (tidak disertakan di repo karena lisensinya)
+- [Manual instalasi](docs/MANUAL_INSTALASI.md)
+- [Catatan tambahan](docs/CATATAN_TAMBAHAN.md)
+
 ## Struktur
 | File | Isi |
 |---|---|
@@ -13,9 +20,9 @@ Metode paper adalah **framework evaluasi** untuk mencari berapa interaksi yang d
 | `notebooks/02_ml1m_experiment.ipynb` | eksperimen MovieLens-1M; hasilnya dibandingkan dengan Table 2 paper |
 | `results/` | grafik & CSV hasil notebook 02 |
 | `web/` | demo web interaktif (React, statis); data diekspor oleh `scripts/export_demo_data.py`, lihat [web/README.md](web/README.md) |
-| `prototype/` | prototipe Streamlit sebelumnya |
+| `prototype/` | prototipe Streamlit sebelumnya: `streamlit run prototype/app.py` |
 | `app.py`, `src/demo_backend.py` | demo Streamlit (Andre): `streamlit run app.py` |
-| `docs/` | paper, slide, dan deskripsi tugas |
+| `docs/` | paper, slide, deskripsi tugas, manual instalasi, dan catatan tambahan |
 
 ## Menjalankan
 ```bash
@@ -38,3 +45,6 @@ Bagian Item-Based di notebook 02 butuh ±30 menit (run terakhir 29.1 menit), dit
 | Model | EASE^R, PureSVD, ItemKNN, SASRec-CE | ItemKNN, EASE^R |
 
 Contoh di notebook 01 hanya ilustrasi perhitungan, bukan replikasi.
+
+## Sitasi data
+F. Maxwell Harper and Joseph A. Konstan. 2015. The MovieLens Datasets: History and Context. ACM Transactions on Interactive Intelligent Systems (TiiS) 5, 4, Article 19. DOI: [10.1145/2827872](https://doi.org/10.1145/2827872)
